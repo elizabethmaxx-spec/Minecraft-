@@ -1,0 +1,166 @@
+<!DOCTYPE html>
+<html>
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+    <title>Minecraft 2D: Dungeons</title>
+    <style>
+        body { margin: 0; overflow: hidden; background: #87CEEB; touch-action: none; font-family: 'Courier New', Courier, monospace; }
+        canvas { display: block; }
+        .controls { position: absolute; bottom: 20px; left: 20px; display: flex; gap: 10px; }
+        .btn {
+            width: 60px; height: 60px; background: rgba(0,0,0,0.5);
+            border: 2px solid #fff; border-radius: 10px;
+            display: flex; align-items: center; justify-content: center;
+            color: white; font-weight: bold; user-select: none;
+        }
+        .jump-btn { position: absolute; bottom: 20px; right: 20px; width: 80px; height: 80px; border-radius: 50%; }
+        .inventory {
+            position: absolute; top: 10px; left: 50%; transform: translateX(-50%);
+            display: flex; gap: 5px; background: rgba(0,0,0,0.6); padding: 5px; border-radius: 5px;
+        }
+        .slot { width: 40px; height: 40px; border: 2px solid #666; display: flex; align-items: center; justify-content: center; color: white; font-size: 10px; text-align: center;}
+        .slot.active { border-color: #fff; background: rgba(255,255,255,0.2); }
+    </style>
+</head>
+<body>
+    <div class="inventory" id="inv">
+        <div class="slot active" onclick="selectSlot(0, '#a67c52')">Земля</div>
+        <div class="slot" onclick="selectSlot(1, '#7f8c8d')">Камень</div>
+        <div class="slot" onclick="selectSlot(2, '#f1c40f')">Сундук</div>
+    </div>
+    
+    <div class="controls">
+        <div class="btn" id="leftBtn">←</div>
+        <div class="btn" id="rightBtn">→</div>
+    </div>
+    <div class="btn jump-btn" id="jumpBtn">UP</div>
+    <canvas id="game"></canvas>
+
+<script>
+const canvas = document.getElementById('game');
+const ctx = canvas.getContext('2d');
+canvas.width = window.innerWidth;
+canvas.height = window.innerHeight;
+
+const blockSize = 40;
+const world = {};
+let selectedBlock = '#a67c52';
+
+const player = {
+    x: 40, y: 0, w: 24, h: 48,
+    vx: 0, vy: 0, speed: 4, jump: -11, onGround: false
+};
+const camera = { x: 0, y: 0 };
+
+// Выбор блока
+window.selectSlot = (idx, color) => {
+    selectedBlock = color;
+    document.querySelectorAll('.slot').forEach((s, i) => s.classList.toggle('active', i === idx));
+};
+
+function getBlockAt(x, y) {
+    const key = `${x},${y}`;
+    if (world[key]) return world[key] === 'air' ? null : world[key];
+    
+    // Генерация поверхности
+    let ground = 10 + Math.floor(Math.sin(x * 0.15) * 4);
+    
+    // Генерация данжей (комнаты 4x4 на глубине > 15)
+    if (y > 15 && Math.abs(Math.sin(x*0.5)) > 0.9 && Math.abs(Math.sin(y*0.5)) > 0.9) {
+        if (x % 5 === 0 && y % 5 === 0) return '#f1c40f'; // Сундук в центре данжа
+        return 'air'; // Пустота внутри данжа
+    }
+
+    if (y === ground) return '#2ecc71'; // Трава
+    if (y > ground && y < ground + 6) return '#a67c52'; // Земля
+    if (y >= ground + 6) return '#7f8c8d'; // Камень
+    return null;
+}
+
+// Проверка столкновений
+function isSolid(px, py) {
+    let gx = Math.floor(px / blockSize);
+    let gy = Math.floor(py / blockSize);
+    let b = getBlockAt(gx, gy);
+    return b !== null && b !== 'air';
+}
+
+function checkCollisions(nx, ny) {
+    // Проверка углов игрока
+    if (isSolid(nx, ny) || isSolid(nx + player.w, ny) || 
+        isSolid(nx, ny + player.h) || isSolid(nx + player.w, ny + player.h)) {
+        return true;
+    }
+    return false;
+}
+
+// Управление
+let moveL = false, moveR = false;
+document.getElementById('leftBtn').ontouchstart = () => moveL = true;
+document.getElementById('leftBtn').ontouchend = () => moveL = false;
+document.getElementById('rightBtn').ontouchstart = () => moveR = true;
+document.getElementById('rightBtn').ontouchend = () => moveR = false;
+document.getElementById('jumpBtn').ontouchstart = () => { if(player.onGround) player.vy = player.jump; };
+
+canvas.addEventListener('touchstart', (e) => {
+    const t = e.touches[0];
+    const wx = Math.floor((t.clientX + camera.x) / blockSize);
+    const wy = Math.floor((t.clientY + camera.y) / blockSize);
+    const key = `${wx},${wy}`;
+    
+    if (getBlockAt(wx, wy)) world[key] = 'air';
+    else world[key] = selectedBlock;
+});
+
+function update() {
+    player.vx = 0;
+    if (moveL) player.vx = -player.speed;
+    if (moveR) player.vx = player.speed;
+    player.vy += 0.6; // Гравитация
+
+    // Движение по X с проверкой стен
+    if (!checkCollisions(player.x + player.vx, player.y)) {
+        player.x += player.vx;
+    }
+
+    // Движение по Y с проверкой пола/потолка
+    player.onGround = false;
+    if (!checkCollisions(player.x, player.y + player.vy)) {
+        player.y += player.vy;
+    } else {
+        if (player.vy > 0) player.onGround = true;
+        player.vy = 0;
+    }
+
+    camera.x = player.x - canvas.width / 2;
+    camera.y = player.y - canvas.height / 2;
+}
+
+function draw() {
+    ctx.clearRect(0, 0, canvas.width, canvas.height);
+    let sX = Math.floor(camera.x / blockSize), eX = sX + Math.ceil(canvas.width / blockSize) + 1;
+    let sY = Math.floor(camera.y / blockSize), eY = sY + Math.ceil(canvas.height / blockSize) + 1;
+
+    for (let x = sX; x <= eX; x++) {
+        for (let y = sY; y <= eY; y++) {
+            let b = getBlockAt(x, y);
+            if (b) {
+                ctx.fillStyle = b;
+                ctx.fillRect(x * blockSize - camera.x, y * blockSize - camera.y, blockSize, blockSize);
+                ctx.strokeStyle = 'rgba(0,0,0,0.1)';
+                ctx.strokeRect(x * blockSize - camera.x, y * blockSize - camera.y, blockSize, blockSize);
+            }
+        }
+    }
+
+    ctx.fillStyle = '#e74c3c'; // Игрок
+    ctx.fillRect(player.x - camera.x, player.y - camera.y, player.w, player.h);
+
+    update();
+    requestAnimationFrame(draw);
+}
+draw();
+</script>
+</body>
+</html>
